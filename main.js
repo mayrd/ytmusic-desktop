@@ -1,4 +1,4 @@
-const {app, BrowserWindow, Menu, globalShortcut} = require('electron')
+const {app, BrowserWindow, Menu, globalShortcut, shell} = require('electron')
 const fs = require('fs')
 const path = require('path')
 const os = require('os')
@@ -30,12 +30,16 @@ const DEFAULT_CONFIG = {
   }
 }
 
+const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype'])
+
 function loadConfig() {
   try {
     if (fs.existsSync(CONFIG_FILE)) {
       const raw = fs.readFileSync(CONFIG_FILE, 'utf-8')
       const user = JSON.parse(raw)
-      return deepMerge(DEFAULT_CONFIG, user)
+      if (user && typeof user === 'object' && !Array.isArray(user)) {
+        return deepMerge(DEFAULT_CONFIG, user)
+      }
     }
   } catch (e) {
     console.error('Failed to load config:', e.message)
@@ -46,8 +50,10 @@ function loadConfig() {
 function deepMerge(target, source) {
   const result = {...target}
   for (const key of Object.keys(source)) {
+    if (FORBIDDEN_KEYS.has(key)) continue
     if (source[key] && typeof source[key] === 'object' && !Array.isArray(source[key]) &&
-        target[key] && typeof target[key] === 'object') {
+        Object.prototype.hasOwnProperty.call(target, key) &&
+        target[key] && typeof target[key] === 'object' && !Array.isArray(target[key])) {
       result[key] = deepMerge(target[key], source[key])
     } else {
       result[key] = source[key]
@@ -71,6 +77,45 @@ function createDefaultConfig() {
 }
 
 // ============================================================
+// Security: URL & Permission Restrictions
+// ============================================================
+const ALLOWED_HOSTS = new Set([
+  'music.youtube.com',
+  'youtube.com',
+  'www.youtube.com',
+  'accounts.youtube.com',
+  'consent.youtube.com',
+  'accounts.google.com',
+  'consent.google.com',
+  'myaccount.google.com',
+  'gds.google.com',
+  'oauthaccountmanager.googleapis.com'
+])
+const ALLOWED_GOOGLE_AUTH_HOST_RE = /^(accounts|consent)\.google\.[a-z]{2,3}(\.[a-z]{2})?$/
+const ALLOWED_PERMISSIONS = new Set(['fullscreen', 'mediaKeySystem', 'notifications'])
+
+function isAllowedNavigationUrl(rawUrl) {
+  try {
+    const parsed = new URL(rawUrl)
+    if (parsed.protocol !== 'https:') return false
+    return ALLOWED_HOSTS.has(parsed.hostname) || ALLOWED_GOOGLE_AUTH_HOST_RE.test(parsed.hostname)
+  } catch {
+    return false
+  }
+}
+
+function openSafeExternalUrl(rawUrl) {
+  try {
+    const parsed = new URL(rawUrl)
+    if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+      shell.openExternal(parsed.toString()).catch(() => {})
+    }
+  } catch {
+    // Ignore malformed URLs
+  }
+}
+
+// ============================================================
 // App
 // ============================================================
 function ready() {
@@ -87,8 +132,29 @@ function ready() {
     images: true,
     webPreferences: {
       nodeIntegration: false,
-      contextIsolation: true
+      contextIsolation: true,
+      sandbox: true,
+      webSecurity: true,
+      allowRunningInsecureContent: false
     }
+  })
+
+  win.webContents.session.setPermissionRequestHandler((webContents, permission, callback, details) => {
+    const requestingUrl = details.requestingUrl || webContents.getURL()
+    const allowedOrigin = isAllowedNavigationUrl(requestingUrl)
+    callback(allowedOrigin && ALLOWED_PERMISSIONS.has(permission))
+  })
+
+  win.webContents.on('will-navigate', (event, url) => {
+    if (!isAllowedNavigationUrl(url)) {
+      event.preventDefault()
+      openSafeExternalUrl(url)
+    }
+  })
+
+  win.webContents.setWindowOpenHandler(({url}) => {
+    openSafeExternalUrl(url)
+    return {action: 'deny'}
   })
 
   if (winConfig.maximize !== false) {
@@ -131,10 +197,12 @@ function registerShortcuts(config) {
     regIf(sc.playPause, () => dispatchKeyEvent(win, 'MediaPlayPause'))
     regIf(sc.next, () => dispatchKeyEvent(win, 'MediaTrackNext'))
     regIf(sc.thumbsUp, () => {
+      if (!win || win.isDestroyed()) return
       win.webContents.sendInputEvent({type: 'keyDown', keyCode: 'b', modifiers: ['shift', 'alt']})
       win.webContents.sendInputEvent({type: 'keyUp', keyCode: 'b', modifiers: ['shift', 'alt']})
     })
     regIf(sc.thumbsDown, () => {
+      if (!win || win.isDestroyed()) return
       win.webContents.sendInputEvent({type: 'keyDown', keyCode: 'b', modifiers: ['shift', 'alt', 'ctrl']})
       win.webContents.sendInputEvent({type: 'keyUp', keyCode: 'b', modifiers: ['shift', 'alt', 'ctrl']})
     })
@@ -158,16 +226,17 @@ function registerShortcuts(config) {
 
 function dispatchKeyEvent(window, keyCode) {
   if (!window || window.isDestroyed()) return
+  const keyLiteral = JSON.stringify(String(keyCode))
   window.webContents.executeJavaScript(
-    "(function(){const e=new KeyboardEvent('keydown',{key:'" + keyCode + "',code:'" + keyCode + "',bubbles:true,cancelable:true});(document.activeElement||document).dispatchEvent(e);})();"
+    `(function(k){const e=new KeyboardEvent('keydown',{key:k,code:k,bubbles:true,cancelable:true});(document.activeElement||document).dispatchEvent(e);})(${keyLiteral});`
   ).catch(() => {})
 }
 
 function clickYTMButton(window, buttonName) {
   if (!window || window.isDestroyed()) return
-  const escaped = buttonName.replace(/'/g, "\\'")
+  const nameLiteral = JSON.stringify(String(buttonName))
   window.webContents.executeJavaScript(
-    "(function(){const p=document.querySelector('ytmusic-player-bar');if(p&&p.shadowRoot){const b=p.shadowRoot.querySelector('" + escaped + "');if(b){b.click();return;}}const b=document.querySelector('[aria-label=\"" + escaped + "\"]')||document.querySelector('[title=\"" + escaped + "\"]')||document.querySelector('." + escaped + "');if(b){b.click();}})();"
+    `(function(n){const p=document.querySelector('ytmusic-player-bar');if(p&&p.shadowRoot){const b=p.shadowRoot.querySelector(n);if(b){b.click();return;}}const b=document.querySelector('[aria-label="'+CSS.escape(n)+'"]')||document.querySelector('[title="'+CSS.escape(n)+'"]')||document.querySelector('.'+CSS.escape(n));if(b){b.click();}})(${nameLiteral});`
   ).catch(() => {})
 }
 

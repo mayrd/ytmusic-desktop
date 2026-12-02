@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   build-linux-x64:
@@ -127,6 +127,8 @@ jobs:
   release:
     needs: [build-linux-x64, build-linux-arm64, build-win-x64, build-win-arm64, build-mac-x64, build-mac-arm64]
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
       - name: Get version
