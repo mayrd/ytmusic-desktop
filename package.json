@@ -5,14 +5,19 @@
   "appId": "org.mayrd.ytmusic",
   "repository": {
     "type": "git",
-    "url": "git://github.com/mayrd/ytmusic-desktop.git"
+    "url": "https://github.com/mayrd/ytmusic-desktop.git"
   },
   "main": "main.js",
   "devDependencies": {
-    "electron": "^42.11.16",
-    "electron-builder": "^26.15.3"
+    "electron": "^42.11.18",
+    "electron-builder": "^26.18.0"
   },
   "dependencies": {},
+  "overrides": {
+    "tar": "^8.1.0",
+    "minimatch@9": "^11.0.10",
+    "minimatch@10": "^11.0.10"
+  },
   "build": {
     "appId": "org.mayrd.ytmusic",
     "productName": "YouTube Music",
@@ -97,7 +102,7 @@
     "dist:mac": "electron-builder --mac"
   },
   "engines": {
-    "node": ">=20.0.0"
+    "node": ">=22.0.0"
   },
   "author": "Daniel Mayr <dg.mayr@gmail.com>"
 }
