@@ -4,9 +4,11 @@ Unofficial YouTube Music Desktop Application built with Electron.
 
 ## Features
 
-- **Global keyboard shortcuts** — control playback from anywhere
+- **Global keyboard shortcuts** — control playback and thumbs up/down from anywhere
 - **Media key support** — standard media keys (Play/Pause/Next/Previous)
-- **Configurable shortcuts** — customize or disable shortcuts via config file
+- **System tray** — playback controls and optional minimize-to-tray
+- **Window state persistence** — remembers your last window size, position, and maximized state
+- **Configurable via JSON** — customize shortcuts, tray, window, and update checks
 - **Cross-platform** — Windows, macOS, Linux (x64 + arm64)
 
 ## Installation
@@ -40,9 +42,9 @@ Media keys (`MediaPreviousTrack`, `MediaPlayPause`, `MediaNextTrack`) are also s
 
 ## Configuration
 
-Shortcuts are configured via `~/.config/ytmusic-desktop/config.json`.
+Settings are configured via `~/.config/ytmusic-desktop/config.json`.
 
-On first launch, a default config file is created automatically. Edit this file to customize shortcuts or disable them entirely.
+On first launch, a default config file is created automatically. Edit this file to customize shortcuts, tray behavior, window defaults, or update checks.
 
 ### Example config
 
@@ -62,7 +64,15 @@ On first launch, a default config file is created automatically. Edit this file 
   "window": {
     "width": 1280,
     "height": 800,
-    "maximize": true
+    "maximize": true,
+    "rememberState": true
+  },
+  "tray": {
+    "enabled": true,
+    "minimizeToTray": false
+  },
+  "updates": {
+    "checkOnStartup": true
   }
 }
 ```
