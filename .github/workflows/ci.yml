@@ -1,0 +1,28 @@
+name: CI
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test-and-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Syntax check
+        run: node --check main.js
+      - name: Run tests
+        run: npm test
+      - name: Security audit
+        run: npm audit --audit-level=moderate
+      - name: Verify Linux x64 packaging
+        run: npx electron-builder --linux --x64 --publish never

@@ -1,135 +1,41 @@
 const {app, BrowserWindow, Menu, globalShortcut, shell} = require('electron')
-const fs = require('fs')
 const path = require('path')
-const os = require('os')
+const {CONFIG_FILE, loadConfig, createDefaultConfig} = require('./lib/config')
+const {
+  ALLOWED_PERMISSIONS,
+  isAllowedNavigationUrl,
+  openSafeExternalUrl,
+  buildCleanUserAgent
+} = require('./lib/security')
 
-let win
+let win = null
+let activeConfig = null
 
-// ============================================================
-// Config: load from ~/.config/ytmusic-desktop/config.json
-// ============================================================
-const CONFIG_DIR = path.join(os.homedir(), '.config', 'ytmusic-desktop')
-const CONFIG_FILE = path.join(CONFIG_DIR, 'config.json')
+const hasSingleInstanceLock = app.requestSingleInstanceLock()
+if (!hasSingleInstanceLock) {
+  app.quit()
+}
 
-const DEFAULT_CONFIG = {
-  "shortcuts": {
-    "enabled": true,
-    "previous": "CommandOrControl+Shift+Left",
-    "playPause": "CommandOrControl+Shift+Enter",
-    "next": "CommandOrControl+Shift+Right",
-    "thumbsUp": "CommandOrControl+Shift+Up",
-    "thumbsDown": "CommandOrControl+Shift+Down"
-  },
-  "mediaKeys": {
-    "enabled": true
-  },
-  "window": {
-    "width": 8000,
-    "height": 6000,
-    "maximize": true
+function setupApplicationMenu() {
+  if (process.platform === 'darwin') {
+    const template = [
+      {role: 'appMenu'},
+      {role: 'editMenu'},
+      {role: 'windowMenu'}
+    ]
+    Menu.setApplicationMenu(Menu.buildFromTemplate(template))
+  } else {
+    Menu.setApplicationMenu(null)
   }
 }
 
-const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype'])
-
-function loadConfig() {
-  try {
-    if (fs.existsSync(CONFIG_FILE)) {
-      const raw = fs.readFileSync(CONFIG_FILE, 'utf-8')
-      const user = JSON.parse(raw)
-      if (user && typeof user === 'object' && !Array.isArray(user)) {
-        return deepMerge(DEFAULT_CONFIG, user)
-      }
-    }
-  } catch (e) {
-    console.error('Failed to load config:', e.message)
-  }
-  return {...DEFAULT_CONFIG}
-}
-
-function deepMerge(target, source) {
-  const result = {...target}
-  for (const key of Object.keys(source)) {
-    if (FORBIDDEN_KEYS.has(key)) continue
-    if (source[key] && typeof source[key] === 'object' && !Array.isArray(source[key]) &&
-        Object.prototype.hasOwnProperty.call(target, key) &&
-        target[key] && typeof target[key] === 'object' && !Array.isArray(target[key])) {
-      result[key] = deepMerge(target[key], source[key])
-    } else {
-      result[key] = source[key]
-    }
-  }
-  return result
-}
-
-function createDefaultConfig() {
-  try {
-    if (!fs.existsSync(CONFIG_DIR)) {
-      fs.mkdirSync(CONFIG_DIR, {recursive: true})
-    }
-    if (!fs.existsSync(CONFIG_FILE)) {
-      fs.writeFileSync(CONFIG_FILE, JSON.stringify(DEFAULT_CONFIG, null, 2) + '\n')
-      console.log('Created default config at', CONFIG_FILE)
-    }
-  } catch (e) {
-    console.error('Failed to create config:', e.message)
-  }
-}
-
-// ============================================================
-// Security: URL & Permission Restrictions
-// ============================================================
-const ALLOWED_HOSTS = new Set([
-  'music.youtube.com',
-  'youtube.com',
-  'www.youtube.com',
-  'accounts.youtube.com',
-  'consent.youtube.com',
-  'accounts.google.com',
-  'consent.google.com',
-  'myaccount.google.com',
-  'gds.google.com',
-  'oauthaccountmanager.googleapis.com'
-])
-const ALLOWED_GOOGLE_AUTH_HOST_RE = /^(accounts|consent)\.google\.[a-z]{2,3}(\.[a-z]{2})?$/
-const ALLOWED_PERMISSIONS = new Set(['fullscreen', 'mediaKeySystem', 'notifications'])
-
-function isAllowedNavigationUrl(rawUrl) {
-  try {
-    const parsed = new URL(rawUrl)
-    if (parsed.protocol !== 'https:') return false
-    return ALLOWED_HOSTS.has(parsed.hostname) || ALLOWED_GOOGLE_AUTH_HOST_RE.test(parsed.hostname)
-  } catch {
-    return false
-  }
-}
-
-function openSafeExternalUrl(rawUrl) {
-  try {
-    const parsed = new URL(rawUrl)
-    if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
-      shell.openExternal(parsed.toString()).catch(() => {})
-    }
-  } catch {
-    // Ignore malformed URLs
-  }
-}
-
-// ============================================================
-// App
-// ============================================================
-function ready() {
-  const config = loadConfig()
-  createDefaultConfig()
-
-  Menu.setApplicationMenu(null)
-
+function createWindow(config) {
   const winConfig = config.window || {}
   win = new BrowserWindow({
-    width: winConfig.width || 8000,
-    height: winConfig.height || 6000,
+    width: winConfig.width || 1280,
+    height: winConfig.height || 800,
+    icon: path.join(__dirname, 'media', 'logo.png'),
     fullscreenable: true,
-    images: true,
     webPreferences: {
       nodeIntegration: false,
       contextIsolation: true,
@@ -145,38 +51,52 @@ function ready() {
     callback(allowedOrigin && ALLOWED_PERMISSIONS.has(permission))
   })
 
-  win.webContents.on('will-navigate', (event, url) => {
+  const guardNavigation = (event, url) => {
     if (!isAllowedNavigationUrl(url)) {
       event.preventDefault()
-      openSafeExternalUrl(url)
+      openSafeExternalUrl(url, (safeUrl) => shell.openExternal(safeUrl))
     }
-  })
+  }
+
+  win.webContents.on('will-navigate', guardNavigation)
+  win.webContents.on('will-redirect', guardNavigation)
 
   win.webContents.setWindowOpenHandler(({url}) => {
-    openSafeExternalUrl(url)
+    openSafeExternalUrl(url, (safeUrl) => shell.openExternal(safeUrl))
     return {action: 'deny'}
   })
+
+  const cleanUserAgent = buildCleanUserAgent(win.webContents.getUserAgent(), app.getName())
+  if (cleanUserAgent) {
+    win.webContents.setUserAgent(cleanUserAgent)
+  }
 
   if (winConfig.maximize !== false) {
     win.maximize()
   }
 
-  win.loadURL("https://music.youtube.com", {
-    userAgent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 Edg/131.0.0.0"
-  })
+  win.loadURL('https://music.youtube.com')
 
   win.on('closed', () => {
     win = null
   })
+}
 
-  registerShortcuts(config)
+function ready() {
+  activeConfig = loadConfig()
+  createDefaultConfig()
+  setupApplicationMenu()
+  createWindow(activeConfig)
+  registerShortcuts(activeConfig)
 
   console.log('Config loaded from:', CONFIG_FILE)
-  console.log('Shortcuts enabled:', config.shortcuts.enabled)
-  console.log('Media keys enabled:', config.mediaKeys.enabled)
+  console.log('Shortcuts enabled:', activeConfig.shortcuts.enabled)
+  console.log('Media keys enabled:', activeConfig.mediaKeys.enabled)
 }
 
 function registerShortcuts(config) {
+  globalShortcut.unregisterAll()
+
   const sc = config.shortcuts || {}
   const mk = config.mediaKeys || {}
 
@@ -193,9 +113,9 @@ function registerShortcuts(config) {
   }
 
   if (sc.enabled !== false) {
-    regIf(sc.previous, () => dispatchKeyEvent(win, 'MediaTrackPrevious'))
-    regIf(sc.playPause, () => dispatchKeyEvent(win, 'MediaPlayPause'))
-    regIf(sc.next, () => dispatchKeyEvent(win, 'MediaTrackNext'))
+    regIf(sc.previous, () => triggerPlayback(win, 'MediaTrackPrevious', 'previous-button'))
+    regIf(sc.playPause, () => triggerPlayback(win, 'MediaPlayPause', 'play-pause-button'))
+    regIf(sc.next, () => triggerPlayback(win, 'MediaTrackNext', 'next-button'))
     regIf(sc.thumbsUp, () => {
       if (!win || win.isDestroyed()) return
       win.webContents.sendInputEvent({type: 'keyDown', keyCode: 'b', modifiers: ['shift', 'alt']})
@@ -209,45 +129,54 @@ function registerShortcuts(config) {
   }
 
   if (mk.enabled !== false) {
-    regIf('MediaPreviousTrack', () => {
-      dispatchKeyEvent(win, 'MediaTrackPrevious')
-      clickYTMButton(win, 'previous-button')
-    })
-    regIf('MediaPlayPause', () => {
-      dispatchKeyEvent(win, 'MediaPlayPause')
-      clickYTMButton(win, 'play-pause-button')
-    })
-    regIf('MediaNextTrack', () => {
-      dispatchKeyEvent(win, 'MediaTrackNext')
-      clickYTMButton(win, 'next-button')
-    })
+    regIf('MediaPreviousTrack', () => triggerPlayback(win, 'MediaTrackPrevious', 'previous-button'))
+    regIf('MediaPlayPause', () => triggerPlayback(win, 'MediaPlayPause', 'play-pause-button'))
+    regIf('MediaNextTrack', () => triggerPlayback(win, 'MediaTrackNext', 'next-button'))
   }
 }
 
-function dispatchKeyEvent(window, keyCode) {
+function triggerPlayback(window, keyCode, buttonName) {
   if (!window || window.isDestroyed()) return
   const keyLiteral = JSON.stringify(String(keyCode))
-  window.webContents.executeJavaScript(
-    `(function(k){const e=new KeyboardEvent('keydown',{key:k,code:k,bubbles:true,cancelable:true});(document.activeElement||document).dispatchEvent(e);})(${keyLiteral});`
-  ).catch(() => {})
-}
-
-function clickYTMButton(window, buttonName) {
-  if (!window || window.isDestroyed()) return
   const nameLiteral = JSON.stringify(String(buttonName))
   window.webContents.executeJavaScript(
-    `(function(n){const p=document.querySelector('ytmusic-player-bar');if(p&&p.shadowRoot){const b=p.shadowRoot.querySelector(n);if(b){b.click();return;}}const b=document.querySelector('[aria-label="'+CSS.escape(n)+'"]')||document.querySelector('[title="'+CSS.escape(n)+'"]')||document.querySelector('.'+CSS.escape(n));if(b){b.click();}})(${nameLiteral});`
+    `(function(k,n){` +
+      `const esc=CSS.escape(n);` +
+      `const sel='.'+esc+', #'+esc+', [aria-label="'+esc+'"], [title="'+esc+'"]';` +
+      `const p=document.querySelector('ytmusic-player-bar');` +
+      `const b=(p&&p.shadowRoot&&p.shadowRoot.querySelector(sel))||document.querySelector(sel);` +
+      `if(b){b.click();return;}` +
+      `const e=new KeyboardEvent('keydown',{key:k,code:k,bubbles:true,cancelable:true});` +
+      `(document.activeElement||document).dispatchEvent(e);` +
+    `})(${keyLiteral},${nameLiteral});`
   ).catch(() => {})
 }
 
-app.on('ready', ready)
-app.on('window-all-closed', () => {
-  if (process.platform !== 'darwin') {
-    app.quit()
-  }
-})
-app.on('activate', () => {
-  if (win === null) {
-    ready()
-  }
-})
+if (hasSingleInstanceLock) {
+  app.on('second-instance', () => {
+    if (win && !win.isDestroyed()) {
+      if (win.isMinimized()) win.restore()
+      win.focus()
+    } else if (activeConfig) {
+      createWindow(activeConfig)
+    }
+  })
+
+  app.whenReady().then(ready)
+
+  app.on('will-quit', () => {
+    globalShortcut.unregisterAll()
+  })
+
+  app.on('window-all-closed', () => {
+    if (process.platform !== 'darwin') {
+      app.quit()
+    }
+  })
+
+  app.on('activate', () => {
+    if (win === null && activeConfig) {
+      createWindow(activeConfig)
+    }
+  })
+}
