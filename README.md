@@ -60,8 +60,8 @@ On first launch, a default config file is created automatically. Edit this file 
     "enabled": true
   },
   "window": {
-    "width": 8000,
-    "height": 6000,
+    "width": 1280,
+    "height": 800,
     "maximize": true
   }
 }
@@ -107,6 +107,7 @@ Change any shortcut to a valid [Electron accelerator](https://www.electronjs.org
 
 ```bash
 npm install
+npm test
 npm start
 ```
 

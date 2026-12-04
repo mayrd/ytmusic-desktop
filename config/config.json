@@ -11,8 +11,8 @@
     "enabled": true
   },
   "window": {
-    "width": 8000,
-    "height": 6000,
+    "width": 1280,
+    "height": 800,
     "maximize": true
   }
 }

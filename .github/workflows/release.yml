@@ -10,122 +10,52 @@ permissions:
   contents: read
 
 jobs:
-  build-linux-x64:
-    runs-on: ubuntu-latest
+  build:
+    name: Build ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: linux-x64
+            os: ubuntu-latest
+            args: --linux --x64
+          - name: linux-arm64
+            os: ubuntu-latest
+            args: --linux --arm64
+          - name: win-x64
+            os: windows-latest
+            args: --win --x64
+          - name: win-arm64
+            os: windows-latest
+            args: --win --arm64
+          - name: mac-x64
+            os: macos-latest
+            args: --mac --x64
+          - name: mac-arm64
+            os: macos-latest
+            args: --mac --arm64
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: npm ci || npm install --legacy-peer-deps
+          cache: npm
+      - run: npm ci
+      - run: npm test
       - name: Build
-        run: npx electron-builder --linux --x64 --publish never
+        run: npx electron-builder ${{ matrix.args }} --publish never
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       - name: Upload
         uses: actions/upload-artifact@v4
         with:
-          name: linux-x64
-          path: dist/
-          if-no-files-found: error
-
-  build-linux-arm64:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-      - run: npm ci || npm install --legacy-peer-deps
-      - name: Build
-        run: npx electron-builder --linux --arm64 --publish never
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      - name: Upload
-        uses: actions/upload-artifact@v4
-        with:
-          name: linux-arm64
-          path: dist/
-          if-no-files-found: error
-
-  build-win-x64:
-    runs-on: windows-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-      - run: npm ci || npm install --legacy-peer-deps
-      - name: Build
-        run: npx electron-builder --win --x64 --publish never
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      - name: Upload
-        uses: actions/upload-artifact@v4
-        with:
-          name: win-x64
-          path: dist/
-          if-no-files-found: error
-
-  build-win-arm64:
-    runs-on: windows-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-      - run: npm ci || npm install --legacy-peer-deps
-      - name: Build
-        run: npx electron-builder --win --arm64 --publish never
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      - name: Upload
-        uses: actions/upload-artifact@v4
-        with:
-          name: win-arm64
-          path: dist/
-          if-no-files-found: error
-
-  build-mac-x64:
-    runs-on: macos-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-      - run: npm ci || npm install --legacy-peer-deps
-      - name: Build
-        run: npx electron-builder --mac --x64 --publish never
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      - name: Upload
-        uses: actions/upload-artifact@v4
-        with:
-          name: mac-x64
-          path: dist/
-          if-no-files-found: error
-
-  build-mac-arm64:
-    runs-on: macos-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-      - run: npm ci || npm install --legacy-peer-deps
-      - name: Build
-        run: npx electron-builder --mac --arm64 --publish never
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      - name: Upload
-        uses: actions/upload-artifact@v4
-        with:
-          name: mac-arm64
+          name: ${{ matrix.name }}
           path: dist/
           if-no-files-found: error
 
   release:
-    needs: [build-linux-x64, build-linux-arm64, build-win-x64, build-win-arm64, build-mac-x64, build-mac-arm64]
+    needs: [build]
     runs-on: ubuntu-latest
     permissions:
       contents: write

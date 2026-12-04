@@ -1,20 +1,20 @@
 {
   "name": "ytmusic",
-  "version": "0.1.4",
+  "version": "0.2.0",
   "description": "Unofficial YouTube Music Desktop Application",
-  "appId": "org.mayrd.ytmusic",
+  "license": "MIT",
   "repository": {
     "type": "git",
     "url": "https://github.com/mayrd/ytmusic-desktop.git"
   },
   "main": "main.js",
   "devDependencies": {
-    "electron": "^42.11.18",
+    "electron": "^45.6.1",
     "electron-builder": "^26.18.0"
   },
   "dependencies": {},
   "overrides": {
-    "tar": "^8.1.0",
+    "tar": "^8.1.2",
     "minimatch@9": "^11.0.10",
     "minimatch@10": "^11.0.10"
   },
@@ -27,10 +27,13 @@
     },
     "files": [
       "main.js",
+      "lib/**/*",
       "package.json",
-      "config/config.json"
+      "config/config.json",
+      "media/logo.png"
     ],
     "linux": {
+      "icon": "media/logo.png",
       "target": [
         {
           "target": "AppImage",
@@ -50,6 +53,7 @@
       "category": "AudioVideo"
     },
     "win": {
+      "icon": "media/logo.ico",
       "target": [
         {
           "target": "nsis",
@@ -96,6 +100,7 @@
   },
   "scripts": {
     "start": "electron .",
+    "test": "node --test",
     "dist": "electron-builder --mac --win --linux --x64 --arm64",
     "dist:linux": "electron-builder --linux",
     "dist:win": "electron-builder --win",
