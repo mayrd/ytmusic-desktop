@@ -12,14 +12,16 @@ jobs:
   test-and-build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
       - run: npm ci
       - name: Syntax check
-        run: node --check main.js
+        run: |
+          node --check main.js
+          for f in lib/*.js; do node --check "$f"; done
       - name: Run tests
         run: npm test
       - name: Security audit

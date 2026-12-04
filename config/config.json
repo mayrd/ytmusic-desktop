@@ -13,6 +13,14 @@
   "window": {
     "width": 1280,
     "height": 800,
-    "maximize": true
+    "maximize": true,
+    "rememberState": true
+  },
+  "tray": {
+    "enabled": true,
+    "minimizeToTray": false
+  },
+  "updates": {
+    "checkOnStartup": true
   }
 }

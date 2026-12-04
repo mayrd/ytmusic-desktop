@@ -1,7 +1,8 @@
 {
   "name": "ytmusic",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Unofficial YouTube Music Desktop Application",
+  "desktopName": "ytmusic",
   "license": "MIT",
   "repository": {
     "type": "git",
@@ -34,6 +35,7 @@
     ],
     "linux": {
       "icon": "media/logo.png",
+      "syncDesktopName": true,
       "target": [
         {
           "target": "AppImage",
@@ -72,6 +74,7 @@
       ]
     },
     "mac": {
+      "icon": "media/logo-512.png",
       "target": [
         {
           "target": "dmg",

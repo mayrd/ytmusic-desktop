@@ -36,8 +36,8 @@ jobs:
             os: macos-latest
             args: --mac --arm64
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
@@ -48,7 +48,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       - name: Upload
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: ${{ matrix.name }}
           path: dist/
@@ -60,12 +60,12 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Get version
         id: ver
         run: echo "VERSION=$(node -p "require('./package.json').version")" >> "$GITHUB_OUTPUT"
       - name: Download all artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           pattern: "*-*"
           path: release-assets
@@ -73,11 +73,13 @@ jobs:
       - name: List artifacts
         run: find release-assets -type f 2>/dev/null | head -30 || echo "No files"
       - name: Create GitHub Release
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: v${{ steps.ver.outputs.VERSION }}
-          name: YouTube Music Desktop v${{ steps.ver.outputs.VERSION }}
-          files: |
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: v${{ steps.ver.outputs.VERSION }}
+          TITLE: YouTube Music Desktop v${{ steps.ver.outputs.VERSION }}
+        run: |
+          shopt -s nullglob
+          FILES=(
             release-assets/*.AppImage
             release-assets/*.deb
             release-assets/*.exe
@@ -85,7 +87,9 @@ jobs:
             release-assets/*.dmg
             release-assets/*.dmg.blockmap
             release-assets/*.zip
-          generate_release_notes: true
-          fail_on_unmatched_files: false
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          )
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "${FILES[@]}" --clobber
+          else
+            gh release create "$TAG" "${FILES[@]}" --title "$TITLE" --generate-notes
+          fi
