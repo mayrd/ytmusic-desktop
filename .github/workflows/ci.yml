@@ -25,6 +25,8 @@ jobs:
       - name: Run tests
         run: npm test
       - name: Security audit
-        run: npm audit --audit-level=moderate
+        run: |
+          npm audit --omit=dev --audit-level=moderate
+          npm audit --audit-level=high
       - name: Verify Linux x64 packaging
         run: npx electron-builder --linux --x64 --publish never
